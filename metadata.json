@@ -1,0 +1,6 @@
+{
+  "name": "TaskStream",
+  "description": "A modern task management system with real-time group collaboration, personal deadlines, glassmorphic UI, smart notifications, and AI-powered task breakdowns.",
+  "requestFramePermissions": ["notifications"],
+  "majorCapabilities": []
+}

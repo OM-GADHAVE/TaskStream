@@ -1,0 +1,93 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profile information",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "email", "createdAt"]
+    },
+    "Task": {
+      "title": "Task",
+      "description": "A single task entry",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "deadline": { "type": "string", "format": "date-time" },
+        "priority": { "type": "string", "enum": ["low", "medium", "high"] },
+        "status": { "type": "string", "enum": ["pending", "completed"] },
+        "creatorId": { "type": "string" },
+        "creatorName": { "type": "string" },
+        "groupId": { "type": "string" },
+        "type": { "type": "string", "enum": ["personal", "group"] }
+      },
+      "required": ["title", "deadline", "priority", "status", "creatorId", "type"]
+    },
+    "Group": {
+      "title": "Group",
+      "description": "Collaborative group information",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "creatorId": { "type": "string" },
+        "memberEmails": { "type": "array", "items": { "type": "string" } },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "creatorId", "memberEmails"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "Group chat message",
+      "type": "object",
+      "properties": {
+        "text": { "type": "string" },
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["text", "senderId", "senderName", "createdAt"]
+    },
+    "TaskHistory": {
+      "title": "TaskHistory",
+      "description": "Log of completed and deleted tasks",
+      "type": "object",
+      "properties": {
+        "taskId": { "type": "string" },
+        "taskTitle": { "type": "string" },
+        "action": { "type": "string", "enum": ["completed", "deleted", "reminder_sent"] },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "userId": { "type": "string" },
+        "priority": { "type": "string", "enum": ["low", "medium", "high"] },
+        "type": { "type": "string", "enum": ["personal", "group"] }
+      },
+      "required": ["taskId", "taskTitle", "action", "timestamp", "userId"]
+    }
+  },
+  "firestore": {
+    "users/{userId}": {
+      "schema": "User",
+      "description": "User profiles"
+    },
+    "groups/{groupId}": {
+      "schema": "Group",
+      "description": "Groups for shared tasks"
+    },
+    "groups/{groupId}/messages/{messageId}": {
+      "schema": "Message",
+      "description": "Real-time group chat"
+    },
+    "tasks/{taskId}": {
+      "schema": "Task",
+      "description": "Personal and group tasks"
+    },
+    "task_history/{historyId}": {
+      "schema": "TaskHistory",
+      "description": "History logs of task completions and deletions"
+    }
+  }
+}

@@ -1,0 +1,143 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Phase 3: Primitive Definition
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isGroupMember(memberEmails) {
+      return isSignedIn() && (request.auth.token.email in memberEmails || request.auth.token.email.lower() in memberEmails);
+    }
+
+    // 1. Users Collection
+    match /users/{userId} {
+      function isValidUser(data) {
+        return data.name is string && data.name.size() <= 100 &&
+               data.email is string &&
+               data.createdAt is timestamp &&
+               (!('impactPoints' in data) || data.impactPoints is number) &&
+               (!('notificationPrefs' in data) || (
+                 data.notificationPrefs is map &&
+                 data.notificationPrefs.deadlineReminders is bool &&
+                 data.notificationPrefs.reminderBuffer is number
+               ));
+      }
+      
+      allow get: if isOwner(userId) || !isSignedIn();
+      allow create: if isOwner(userId) && isValidUser(incoming()) && (incoming().email == request.auth.token.email);
+      allow update: if isOwner(userId) && isValidUser(incoming()) && 
+                    incoming().diff(existing()).affectedKeys().hasOnly(['name', 'notificationPrefs', 'impactPoints']);
+    }
+
+    // 2. Groups Collection
+    match /groups/{groupId} {
+      function isValidGroup(data) {
+        return data.name is string && data.name.size() <= 100 &&
+               data.creatorId == request.auth.uid &&
+               data.memberEmails is list && data.memberEmails.size() <= 50 &&
+               data.createdAt is timestamp;
+      }
+
+      allow get: if isSignedIn() && (isOwner(existing().creatorId) || isGroupMember(existing().memberEmails));
+      allow list: if isSignedIn() && (resource.data.creatorId == request.auth.uid || request.auth.token.email in resource.data.memberEmails);
+      
+      allow create: if isSignedIn() && isValidGroup(incoming()) && isValidId(groupId);
+      allow update: if isSignedIn() && isOwner(existing().creatorId) && isValidGroup(incoming()) &&
+                    incoming().diff(existing()).affectedKeys().hasOnly(['name', 'memberEmails']);
+      allow delete: if isSignedIn() && isOwner(existing().creatorId);
+
+      // 2.1 Group Messages
+      match /messages/{messageId} {
+        function isValidMessage(data) {
+          return data.text is string && data.text.size() <= 1000 &&
+                 data.senderId == request.auth.uid &&
+                 data.senderName is string &&
+                 data.createdAt == request.time;
+        }
+
+        allow read, list: if isGroupMember(get(/databases/$(database)/documents/groups/$(groupId)).data.memberEmails);
+        allow create: if isGroupMember(get(/databases/$(database)/documents/groups/$(groupId)).data.memberEmails) && isValidMessage(incoming());
+      }
+    }
+
+    // 3. Tasks Collection
+    match /tasks/{taskId} {
+      function isValidTask(data) {
+        return data.title is string && data.title.size() <= 200 &&
+               data.description is string && data.description.size() <= 2000 &&
+               data.deadline is timestamp &&
+               data.priority in ['low', 'medium', 'high'] &&
+               data.status in ['pending', 'completed'] &&
+               (!isSignedIn() || data.creatorId == request.auth.uid) &&
+               data.type in ['personal', 'group'] &&
+               (data.type == 'personal' || (data.groupId is string && isValidId(data.groupId))) &&
+               (!('subTasks' in data) || data.subTasks is list) &&
+               (!('emailRemindersSent' in data) || data.emailRemindersSent is list);
+      }
+
+      function canReadTask() {
+        return !isSignedIn() || isOwner(resource.data.creatorId) || 
+               (resource.data.type == 'group' && 
+                get(/databases/$(database)/documents/groups/$(resource.data.groupId)).data.memberEmails.hasAny([request.auth.token.email]));
+      }
+
+      allow get: if canReadTask();
+      allow list: if !isSignedIn() || (
+        resource.data.creatorId == request.auth.uid || 
+        (resource.data.type == 'group' && resource.data.groupId != null)
+      );
+      
+      allow create: if isSignedIn() && isValidTask(incoming()) && isValidId(taskId) &&
+                    (incoming().type == 'personal' || 
+                     get(/databases/$(database)/documents/groups/$(incoming().groupId)).data.memberEmails.hasAny([request.auth.token.email]));
+      
+      allow update: if (isOwner(existing().creatorId) || 
+                       (existing().type == 'group' && get(/databases/$(database)/documents/groups/$(existing().groupId)).data.memberEmails.hasAny([request.auth.token.email]))) && 
+                    isValidTask(incoming()) &&
+                    incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'deadline', 'priority', 'status', 'subTasks', 'emailRemindersSent']);
+      
+      allow delete: if isSignedIn() && (
+        isOwner(existing().creatorId) || 
+        (existing().type == 'group' && get(/databases/$(database)/documents/groups/$(existing().groupId)).data.creatorId == request.auth.uid)
+      );
+    }
+
+    // 4. Task History Collection
+    match /task_history/{historyId} {
+      function isValidHistory(data) {
+        return data.taskId is string &&
+               data.taskTitle is string &&
+               data.action in ['completed', 'deleted', 'reminder_sent'] &&
+               data.timestamp == request.time &&
+               data.userId == request.auth.uid &&
+               data.priority in ['low', 'medium', 'high'] &&
+               data.type in ['personal', 'group'];
+      }
+
+      allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidHistory(incoming());
+    }
+  }
+}
